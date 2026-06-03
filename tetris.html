@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
-<title>테트리스</title>
+<title>테트리스 (목숨 모드)</title>
 <style>
   body {
     background: #1a1a2e;
@@ -64,12 +64,27 @@
     display: none;
     pointer-events: none;
   }
+  #flash-overlay {
+    position: absolute;
+    top: 0; left: 0;
+    width: 300px; height: 600px;
+    background: rgba(231, 76, 60, 0);
+    pointer-events: none;
+    transition: background 0.08s ease-out;
+  }
+  .hearts {
+    font-size: 18px;
+    letter-spacing: 3px;
+  }
+  .heart-full  { color: #e74c3c; }
+  .heart-empty { color: #444; }
 </style>
 </head>
 <body>
 <div id="game-container">
   <div style="position:relative;">
     <canvas id="canvas" width="300" height="600"></canvas>
+    <div id="flash-overlay"></div>
     <div id="message"></div>
   </div>
   <div id="sidebar">
@@ -84,6 +99,10 @@
     <div class="panel">
       <h3>라인</h3>
       <div class="value" id="lines">0</div>
+    </div>
+    <div class="panel">
+      <h3>목숨</h3>
+      <div class="hearts" id="lives-display">♥♥♥</div>
     </div>
     <div class="panel">
       <h3>다음</h3>
@@ -106,6 +125,10 @@ const ctx = canvas.getContext('2d');
 const nextCanvas = document.getElementById('next-canvas');
 const nCtx = nextCanvas.getContext('2d');
 const msg = document.getElementById('message');
+const flashOverlay = document.getElementById('flash-overlay');
+const livesDisplay = document.getElementById('lives-display');
+
+const MAX_LIVES = 3;
 
 const COLORS = [
   null,
@@ -129,7 +152,7 @@ const PIECES = [
   [[0,0,1],[1,1,1],[0,0,0]],                   // L
 ];
 
-let board, piece, nextPiece, score, level, lines, gameOver, paused, dropInterval, lastTime, dropCounter;
+let board, piece, nextPiece, score, level, lines, lives, gameOver, paused, invincible, dropInterval, lastTime, dropCounter;
 
 function createBoard() {
   return Array.from({length: ROWS}, () => Array(COLS).fill(0));
@@ -253,13 +276,46 @@ function drawNext() {
   );
 }
 
+function updateLivesDisplay() {
+  livesDisplay.innerHTML = Array.from({length: MAX_LIVES}, (_, i) =>
+    `<span class="${i < lives ? 'heart-full' : 'heart-empty'}">♥</span>`
+  ).join('');
+}
+
+function flashRed() {
+  flashOverlay.style.background = 'rgba(231, 76, 60, 0.55)';
+  setTimeout(() => { flashOverlay.style.background = 'rgba(231, 76, 60, 0)'; }, 120);
+}
+
+function loseLife() {
+  lives--;
+  updateLivesDisplay();
+  flashRed();
+
+  if (lives <= 0) {
+    gameOver = true;
+    showMessage('GAME OVER', '#e74c3c');
+    return;
+  }
+
+  // 목숨 남아 있으면 보드만 초기화하고 계속
+  invincible = true;
+  board = createBoard();
+  showMessage(`${lives}개 남음!`, '#f39c12');
+  setTimeout(() => {
+    invincible = false;
+    nextPiece = randomPiece();
+    spawnPiece();
+    drawNext();
+  }, 1200);
+}
+
 function spawnPiece() {
   piece = nextPiece;
   nextPiece = randomPiece();
   drawNext();
   if (collide(board, piece)) {
-    gameOver = true;
-    showMessage('GAME OVER', '#e74c3c');
+    loseLife();
   }
 }
 
@@ -315,13 +371,15 @@ function rotatePiece() {
 
 function init() {
   board = createBoard();
-  score = 0; level = 1; lines = 0; gameOver = false; paused = false;
+  score = 0; level = 1; lines = 0; lives = MAX_LIVES;
+  gameOver = false; paused = false; invincible = false;
   dropInterval = 1000; dropCounter = 0; lastTime = 0;
   nextPiece = randomPiece();
   spawnPiece();
   document.getElementById('score').textContent = '0';
   document.getElementById('level').textContent = '1';
   document.getElementById('lines').textContent = '0';
+  updateLivesDisplay();
   msg.style.display = 'none';
   requestAnimationFrame(loop);
 }
@@ -330,7 +388,7 @@ function loop(time = 0) {
   if (gameOver) return;
   const delta = time - lastTime;
   lastTime = time;
-  if (!paused) {
+  if (!paused && !invincible) {
     dropCounter += delta;
     if (dropCounter >= dropInterval) {
       if (!collide(board, {...piece, y: piece.y + 1})) {
@@ -355,7 +413,7 @@ document.addEventListener('keydown', e => {
     else { msg.style.display = 'none'; lastTime = performance.now(); }
     return;
   }
-  if (gameOver || paused) return;
+  if (gameOver || paused || invincible) return;
   switch (e.code) {
     case 'ArrowLeft':  moveLeft(); break;
     case 'ArrowRight': moveRight(); break;
